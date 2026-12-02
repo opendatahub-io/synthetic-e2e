@@ -27,5 +27,6 @@ fmt:
 vet:
 	go vet ./...
 
+
 image:
 	$(CONTAINER_TOOL) build -f Dockerfile -t $(IMG) .

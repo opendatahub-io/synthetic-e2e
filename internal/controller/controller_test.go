@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	frameworkapi "github.com/opendatahub-io/odh-platform-utilities/framework/api"
@@ -17,6 +18,7 @@ import (
 
 func TestRenderOwnedConfigMap(t *testing.T) {
 	t.Setenv(ApplicationsNamespaceEnv, "test-applications")
+	t.Setenv(RelatedImageSyntheticOperandEnv, "quay.io/example/synthetic-operand:latest")
 
 	scheme := runtime.NewScheme()
 	if err := corev1.AddToScheme(scheme); err != nil {
@@ -41,6 +43,28 @@ func TestRenderOwnedConfigMap(t *testing.T) {
 	message, found, err := unstructuredString(resource.Object, "data", "message")
 	if err != nil || !found || message != "hello" {
 		t.Fatalf("unexpected projected message %q, found=%t, err=%v", message, found, err)
+	}
+	relatedImage, found, err := unstructuredString(resource.Object, "data", RelatedImageSyntheticOperandEnv)
+	if err != nil || !found || relatedImage != "quay.io/example/synthetic-operand:latest" {
+		t.Fatalf("unexpected projected related image %q, found=%t, err=%v", relatedImage, found, err)
+	}
+}
+
+func TestRenderOwnedConfigMapRequiresRelatedImage(t *testing.T) {
+	t.Setenv(RelatedImageSyntheticOperandEnv, "")
+
+	instance := &syntheticv1alpha1.SyntheticModule{}
+	rr := &frameworktypes.ReconciliationRequest{Instance: instance}
+
+	err := renderOwnedConfigMap()(context.Background(), rr)
+	if err == nil {
+		t.Fatal("expected missing related image to fail reconciliation")
+	}
+	if !strings.Contains(err.Error(), RelatedImageSyntheticOperandEnv) {
+		t.Fatalf("error %q does not identify required environment variable %s", err, RelatedImageSyntheticOperandEnv)
+	}
+	if len(rr.Resources) != 0 {
+		t.Fatalf("expected no rendered resources, got %d", len(rr.Resources))
 	}
 }
 

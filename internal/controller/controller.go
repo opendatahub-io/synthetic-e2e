@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	frameworkapi "github.com/opendatahub-io/odh-platform-utilities/framework/api"
 	"github.com/opendatahub-io/odh-platform-utilities/framework/controller/actions"
 	"github.com/opendatahub-io/odh-platform-utilities/framework/controller/actions/deploy"
 	"github.com/opendatahub-io/odh-platform-utilities/framework/controller/conditions"
+	"github.com/opendatahub-io/odh-platform-utilities/framework/controller/handlers"
+	resourcepredicates "github.com/opendatahub-io/odh-platform-utilities/framework/controller/predicates/resources"
 	"github.com/opendatahub-io/odh-platform-utilities/framework/controller/reconciler"
 	frameworktypes "github.com/opendatahub-io/odh-platform-utilities/framework/controller/types"
 	corev1 "k8s.io/api/core/v1"
@@ -21,11 +24,12 @@ import (
 )
 
 const (
-	ApplicationsNamespaceEnv = "APPLICATIONS_NAMESPACE"
-	DefaultNamespace         = "redhat-ods-applications"
-	PlatformConfigName       = "odh-synthetice2e-config"
-	OwnedConfigMapName       = "synthetic-module-output"
-	FinalizerName            = "synthetic.platform.opendatahub.io/finalizer"
+	ApplicationsNamespaceEnv        = "APPLICATIONS_NAMESPACE"
+	RelatedImageSyntheticOperandEnv = "RELATED_IMAGE_SYNTHETIC_OPERAND"
+	DefaultNamespace                = "redhat-ods-applications"
+	PlatformConfigName              = "odh-synthetice2e-config"
+	OwnedConfigMapName              = "synthetic-module-output"
+	FinalizerName                   = "synthetic.platform.opendatahub.io/finalizer"
 
 	faultReleaseVersion = "fault-injected-platform-release"
 )
@@ -34,6 +38,14 @@ func NewReconciler(ctx context.Context, mgr ctrl.Manager) error {
 	_, err := reconciler.ReconcilerFor(mgr, &syntheticv1alpha1.SyntheticModule{}).
 		WithInstanceName(syntheticv1alpha1.SyntheticModuleInstanceName).
 		WithDynamicOwnership().
+		Watches(
+			&corev1.ConfigMap{},
+			reconciler.WithEventHandler(handlers.ToNamed(syntheticv1alpha1.SyntheticModuleInstanceName)),
+			reconciler.WithPredicates(resourcepredicates.CreatedOrUpdatedOrDeletedNamedInNamespace(
+				PlatformConfigName,
+				applicationsNamespace(),
+			)),
+		).
 		WithAction(renderOwnedConfigMap()).
 		WithAction(loadPlatformVersion()).
 		WithAction(markNotDegraded()).
@@ -57,6 +69,11 @@ func renderOwnedConfigMap() actions.Fn {
 			return fmt.Errorf("expected SyntheticModule, got %T", rr.Instance)
 		}
 
+		relatedImage := strings.TrimSpace(os.Getenv(RelatedImageSyntheticOperandEnv))
+		if relatedImage == "" {
+			return fmt.Errorf("required related image environment variable %s is not set", RelatedImageSyntheticOperandEnv)
+		}
+
 		message := instance.Spec.Message
 		if message == "" {
 			message = "synthetic module is ready"
@@ -67,7 +84,10 @@ func renderOwnedConfigMap() actions.Fn {
 				Name:      OwnedConfigMapName,
 				Namespace: applicationsNamespace(),
 			},
-			Data: map[string]string{"message": message},
+			Data: map[string]string{
+				"message":                       message,
+				RelatedImageSyntheticOperandEnv: relatedImage,
+			},
 		})
 	}
 }
