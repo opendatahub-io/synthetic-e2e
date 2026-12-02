@@ -12,6 +12,9 @@ The healthy path demonstrates module conventions using `odh-platform-utilities/f
 
 The controller owns a harmless ConfigMap named `synthetic-module-output` in `APPLICATIONS_NAMESPACE`. It reads the platform version from `odh-synthetice2e-config` in the same namespace and reports it through the `platform` release status entry.
 
+Healthy reconciliation requires `RELATED_IMAGE_SYNTHETIC_OPERAND`. A missing or empty value fails the normal framework action pipeline, so the standard provisioning and readiness conditions report the failure without weakening status validation. The controller does not pull or run this image; it copies the value into the owned ConfigMap under the `RELATED_IMAGE_SYNTHETIC_OPERAND` key so tests can observe related-image propagation.
+
+
 ## Deterministic fault injection
 
 Tests can set the `test.synthetic.platform.opendatahub.io/fault` annotation on the singleton `SyntheticModule` to one of these values:
@@ -36,4 +39,4 @@ make vet
 make image IMG=quay.io/example/synthetic-module-operator:dev
 ```
 
-`make generate` installs the pinned `controller-gen` version into `bin/` when needed. The Helm chart used to deploy the fixture is under `charts/synthetice2e`.
+`make generate` installs the pinned `controller-gen` version into `bin/` when needed. The Helm chart used to deploy the fixture is under `charts/synthetice2e`. Its default controller image is `quay.io/opendatahub/odh-synthetic-e2e:odh-stable`. Related-image fixture values do not change the controller image.
